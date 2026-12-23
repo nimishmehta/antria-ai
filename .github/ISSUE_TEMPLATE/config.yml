@@ -6,6 +6,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/nimishmehta/antria-ai/security/advisories/new
     about: Please report security issues privately, never in a public issue.
-  - name: The open-source harness
+  - name: The team as a Claude plugin
     url: https://github.com/nimishmehta/antria-office
-    about: To change how the AI team behaves, contribute to antria-office instead.
+    about: The same specialists without the app. Contribute to antria-office.

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/antria-logo.png" alt="Antria" width="120" height="120">
+  <img src=".github/antria-logo.png" alt="Antria" width="104" height="104">
 </p>
 
 <h1 align="center">Antria</h1>
@@ -7,101 +7,169 @@
 <p align="center"><strong>Run your own AI team.</strong></p>
 
 <p align="center">
-  A full team of AI specialists you run from your desk — they do the actual work<br>
-  and hand you the finished files. On the plan you already pay for. Private, on your own computer.
+  Twenty AI specialists at one desk. Ask in plain words, get the finished file.<br>
+  On the Claude or ChatGPT plan you already pay for. Open source.
 </p>
 
 <p align="center">
-  <a href="https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-universal.dmg"><b>⬇ Download for Mac</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-Setup.exe"><b>⬇ Download for Windows</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://www.antria.ai"><b>antria.ai</b></a>
+  <a href="https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-universal.dmg"><img src="assets/figures/download-mac.svg" alt="Download for Mac" height="52"></a>
+  &nbsp;
+  <a href="https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-Setup.exe"><img src="assets/figures/download-windows.svg" alt="Download for Windows" height="52"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.antria.ai">antria.ai</a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="#run-it-from-source">Run from source</a> &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+<p align="center">
+  <img src="assets/hero-live-run.gif" alt="Antria working on a task live" width="620">
 </p>
 
 ---
 
-## What is Antria?
+## How a task moves through the office
 
-Antria is a desktop app that gives non-technical solo builders a full AI company — a founder,
-engineer, designer, copywriter, and more — running on your own Claude Pro or Max plan, entirely
-on your device. Nothing runs in our cloud. And the longer you use it, the more it becomes *your*
-team: Antria learns your tone, your formats, and how you like work done, then reflects that in
-everything it produces next.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figures/office-line-dark.svg">
+    <img src="assets/figures/office-line-light.svg" alt="An assembly line: a request leaves the in-tray, four of twenty role cards are raised, four benches build, an inspection gate checks, and finished files land in the out-tray" width="760">
+  </picture>
+</p>
 
-## Why people use it
+1. **Ask.** One plain sentence. Your exact words are carried to every specialist, never paraphrased away.
+2. **Staff.** The right people are picked from 20 roles in an instant, then refined while work has already begun.
+3. **Build.** Specialists work at the same time and hand their parts to one lead, who keeps the job on your actual problem.
+4. **Check.** Files pass the Results Gate before you see them. Failures go back on the return belt.
+5. **Yours.** The real spreadsheet, document, deck or site. Not a description of one.
 
-- **Real roles, real skills, one shared job.** Each teammate has a clear role and a set of
-  battle-tested skills — they don't just chat, they produce.
-- **Finished work, not summaries of work.** You get the actual spreadsheet, doc, deck, site, or
-  design — the file you open — not a description of what an assistant "would" do.
-- **Watch them think, not just deliver.** See the office work in real time: who's on what,
-  what's blocked, what shipped.
-- **Your company stays on your computer.** Your files and context never leave your machine.
-- **Put a team on it tonight.** Start a task, close the lid, come back to finished work.
-
-## Learns how you work
-
-Antria watches how you refine things — the rewrites you ask for, the formats you settle on, the
-way you like an email or a doc to read — and quietly remembers your preferences on your device.
-Every future task starts from what it already knows about you, so you spend less time correcting
-and more time shipping. You can open the "What Antria learned about you" panel at any point to
-see, edit, or delete what it's picked up.
-
-- **On-device memory** — preferences are stored locally, never in the cloud or with the model.
-- **Learns from real work** — it picks up your style from how you edit and re-prompt, not from a setup form.
-- **Applies everywhere** — your voice and formats carry across emails, docs, decks, and code.
-- **Fully transparent** — a single panel shows everything the team has learned about you.
-- **Yours to control** — edit or delete any learned preference at any time.
-- **Gets better over time** — the more you work with your team, the more it sounds like you.
-
-## Download
-
-| Platform | Download |
-| --- | --- |
-| **macOS** (Apple Silicon + Intel) | [Antria-universal.dmg](https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-universal.dmg) |
-| **Windows** | [Antria-Setup.exe](https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-Setup.exe) |
-
-These links always point to the latest release. The Mac build is notarized by Apple; the app
-updates itself as new versions ship.
-
-## Built on an open harness
-
-The part of Antria that makes the team feel like colleagues rather than chatbots — how work
-gets staffed to the right specialists, when one of them stops to ask you something instead of
-guessing, and how finished work comes back in plain English — is open source.
-
-**[antria-office](https://github.com/nimishmehta/antria-office)** is that harness, published on
-its own under the MIT licence. It's a plugin for Claude Cowork and Claude Code that puts the
-same twenty-specialist office behind a plain-English request, with no app required.
-
-Antria is the desktop app built on top of it: the same team, plus a real interface, your own
-folders, work that keeps running after you close the lid, and no terminal anywhere in sight.
-
-If you want to change how the team *behaves* — sharpen a role, add one, change when a
-specialist stops to ask you something — that work happens in
-[antria-office](https://github.com/nimishmehta/antria-office), and it takes pull requests.
-
-## Learn more
-
-Everything — how it works, the full team, and what it can do — is at **[antria.ai](https://www.antria.ai)**.
+Three things stand beside the line the whole time: a **memory** of how you like things done, a **supervisor's clock**, and a **stop button** that always wins.
 
 ---
 
-## Project
+## What we built differently
 
-| | |
-| --- | --- |
-| Report a bug or request a feature | [Issues](https://github.com/nimishmehta/antria-ai/issues) |
-| Getting help | [SUPPORT.md](SUPPORT.md) |
-| What's welcome here | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
-| Ground rules | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
-| Licence | [LICENSE](LICENSE) — the app is free to use and proprietary; the [harness](https://github.com/nimishmehta/antria-office) is MIT |
+### It checks its own work before you do
 
-Antria is free, runs on the AI plan you already pay for, and keeps your work on your own
-computer.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figures/results-gate-dark.svg">
+    <img src="assets/figures/results-gate-light.svg" alt="An inspection bench: a file passes under nine probes, then one lens, then goes to one of three trays" width="760">
+  </picture>
+</p>
+
+Most AI tools say "done" and leave the checking to you. Antria opens the file first.
+
+- **Machine checks, zero tokens.** Does the file open? Do the spreadsheet's formulas recompute to the numbers shown? Any leftover placeholder text? Dead links, broken images, empty slides?
+- **Then one fresh reviewer.** The cheapest model available, which never saw the work being made, compares the file with what you asked for. It cannot overrule a failed machine check.
+- **Three honest endings.** Verified, sent back (two rounds at most), or *needs your eye*. A check that could not run is never counted as a pass.
+
+[`lib/gate`](fleet-office/lib/gate)
+
+### It gets back up on its own
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figures/supervisor-dark.svg">
+    <img src="assets/figures/supervisor-light.svg" alt="A time switch with a 20-second dial, four plungers of different heights, five lamps and a stop button" width="760">
+  </picture>
+</p>
+
+Long AI jobs stall quietly. Every 20 seconds a supervisor checks each running task for four kinds of trouble: interrupted, waiting on a background job, stopped halfway, or frozen.
+
+Each has its own patience, from 5 seconds for a crash to 20 minutes for silence, because a big build is allowed to be quiet. Then it picks the work up where it stopped. A task that keeps crashing is handed back to you after two failed restarts, and nothing is ever restarted more than five times. If you pressed stop, it stays stopped.
+
+[`lib/supervisor.js`](fleet-office/lib/supervisor.js) is one pure function, so every decision it makes can be tested without running an AI.
+
+### It says things once
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figures/token-scale-dark.svg">
+    <img src="assets/figures/token-scale-light.svg" alt="A letter scale: a stack of twenty and a half sheets outweighs a single sheet" width="760">
+  </picture>
+</p>
+
+You pay for what an AI reads, so Antria is careful about what it sends.
+
+- **Full instructions go once.** The first message carries about 25,300 characters of office rules. Every later message adds about 1,200.
+- **Roles are read only when called.** Twenty playbooks sit in twenty small files. The lead sees the names; a playbook opens when that specialist is needed.
+- **The same bytes every time.** Those files are rebuilt identically on every turn, so the provider's prompt cache can keep working.
+- **Checking is mostly free.** Code does what code can. The AI reviewer reads at most 24,000 characters of any extract.
+
+<sub>Sizes measured from this source with a one-line task in "Just handle it" mode. They count instructions Antria adds, not your files or the conversation.</sub>
+
+### It learns you, cheaply and in the open
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figures/learning-press-dark.svg">
+    <img src="assets/figures/learning-press-light.svg" alt="A press turns five loose notes into one stamped rule card, filed in a small card box" width="760">
+  </picture>
+</p>
+
+- **Noticing costs nothing.** Your edits and corrections are noted in a local file with no AI involved.
+- **Five notes, one call.** Notes are batched, then a small model distils them into a few short rules.
+- **Proof before use.** A rule the office inferred needs two pieces of evidence and enough confidence before it touches your work.
+- **It stays small.** At most 120 rules on file, and about 550 tokens in any task.
+- **It stays yours.** Everything is on your computer. Read, edit or delete any of it in the app.
+
+[`lib/learnlog.js`](fleet-office/lib/learnlog.js) · [`lib/distiller.js`](fleet-office/lib/distiller.js) · [`lib/prefstore.js`](fleet-office/lib/prefstore.js)
 
 ---
 
-<p align="center"><sub>© Antria · Run your own AI team</sub></p>
+## Skills made for a founder's week
+
+General assistants know a little about everything. These know one founder job each, down to the template.
+
+| When you need to… | Skill |
+| --- | --- |
+| Hear the truth about an idea, from a buyer *and* a seller | [`nimish-honest-take`](fleet-office/bundled-skills/nimish-honest-take) |
+| Tell investors how the month went | [`investor-update`](fleet-office/bundled-skills/investor-update) |
+| Scope and deliver client work | [`sow-kit`](fleet-office/bundled-skills/sow-kit) |
+| Hire someone, start to finish | [`hiring-kit`](fleet-office/bundled-skills/hiring-kit) |
+| Walk into a meeting ready, leave with owners | [`meeting-kit`](fleet-office/bundled-skills/meeting-kit) |
+| Decide what matters this week | [`weekly-review`](fleet-office/bundled-skills/weekly-review) |
+| Write the email in your own voice | [`email-drafts`](fleet-office/bundled-skills/email-drafts) |
+| Keep everything on brand | [`brand-guidelines`](fleet-office/bundled-skills/brand-guidelines) |
+| Get real Office files, not text | [`xlsx`](fleet-office/bundled-skills/xlsx) · [`docx`](fleet-office/bundled-skills/docx) · [`pptx`](fleet-office/bundled-skills/pptx) |
+
+Antria also ships excellent open-source skills by other people. They are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). A skill you add from GitHub is scanned on your computer first and pinned to the exact version that was scanned.
+
+---
+
+## Your work, your computer
+
+There is no Antria server. The app runs on your machine and talks to your own Claude or ChatGPT plan, the same way that provider's own tool would. Close the window and running tasks keep going. [SECURITY.md](SECURITY.md) explains exactly what the app can touch.
+
+## Run it from source
+
+You need Node.js 20 or newer (22 for the OpenAI engine), and a Claude or ChatGPT plan.
+
+```bash
+git clone https://github.com/nimishmehta/antria-ai.git && cd antria-ai/fleet-office && npm ci && npm start
+```
+
+Then open `http://localhost:4517`. For the desktop app, run `npm ci && npm start` inside `desktop/` as well.
+
+```bash
+npm test
+```
+
+| Folder | What lives there |
+| --- | --- |
+| [`fleet-office/`](fleet-office) | The office: local server, interface, roles, gate, supervisor, learning |
+| [`fleet-office/lib/engine/`](fleet-office/lib/engine) | Claude and Codex behind one interface |
+| [`fleet-office/bundled-skills/`](fleet-office/bundled-skills) | Everything the team knows how to do |
+| [`desktop/`](desktop) | The Mac and Windows app around it |
+| [`docs/`](docs) | [Architecture](docs/ARCHITECTURE.md), and the source of the drawings on this page |
+
+Only want the team, inside Claude itself? That is **[antria-office](https://github.com/nimishmehta/antria-office)**, the same twenty specialists as a plugin.
+
+## Licence
+
+The code is [MIT](LICENSE). The Antria name and logo are not; see [TRADEMARKS.md](TRADEMARKS.md).
+
+<p align="center"><sub>Drawings built with <a href="https://github.com/wheresryan22/anatomy">Anatomy</a> (<a href="docs/figures">source</a>) · © 2026 Nimish Mehta</sub></p>

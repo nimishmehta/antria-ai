@@ -1,0 +1,29 @@
+{
+  "name": "fleet-office",
+  "version": "0.2.11",
+  "description": "Antria's office: the local server, harness and UI.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node scripts/run-tests.js",
+    "lint:engine": "bash scripts/engine-purity-check.sh",
+    "build:whiteboard": "node build/bundle-excalidraw.js"
+  },
+  "author": "Nimish Mehta",
+  "license": "MIT",
+  "dependencies": {
+    "@iarna/toml": "^2.2.5",
+    "hyperformula": "^3.5.0",
+    "image-size": "^2.0.4",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "esbuild": "^0.28.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "private": true
+}

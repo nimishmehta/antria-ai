@@ -1,0 +1,129 @@
+{
+  "name": "nimish-office",
+  "productName": "Antria",
+  "version": "0.2.11",
+  "description": "Antria — run your own AI team.",
+  "author": "Nimish Mehta",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "stage": "npm --prefix ../fleet-office ci --omit=dev && bash stage-skills.sh",
+    "dist:local": "npm run stage && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg zip --universal --publish never",
+    "dist:mac": "npm run stage && electron-builder --mac dmg zip --universal --publish never -c.mac.notarize=true",
+    "dist:win": "npm run stage && electron-builder --win nsis --x64 --arm64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "31.7.7",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "inc.bookr.nimishoffice",
+    "productName": "Antria",
+    "directories": {
+      "output": "dist/${version}",
+      "buildResources": "build"
+    },
+    "afterPack": "build/afterPack.js",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "nimishmehta",
+        "repo": "antria-ai"
+      }
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../fleet-office",
+        "to": "fleet-office",
+        "filter": [
+          "server.js",
+          "founders.js",
+          "liveworker.js",
+          "agent-files.js",
+          "skills-manifest.js",
+          "generate-agents.js",
+          "generate-skills.js",
+          "package.json",
+          "package-lock.json",
+          "lib/**",
+          "public/**",
+          "bundled-skills/**",
+          "node_modules/**",
+          "!**/.DS_Store",
+          "!**/*.log",
+          "!**/*.bak*"
+        ]
+      },
+      {
+        "from": "skills-bundle",
+        "to": "skills",
+        "filter": [
+          "**/*",
+          "!.git/**",
+          "!node_modules/**",
+          "!**/.venv/**",
+          "!**/__pycache__/**",
+          "!**/*.log",
+          "!**/.DS_Store"
+        ]
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "signIgnore": [
+        "/vendor/.*\\.(woff2|woff|ttf|otf|eot)$"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "dmg": {
+      "title": "Antria",
+      "artifactName": "Antria-universal.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "artifactName": "Antria-Setup.${ext}"
+    }
+  },
+  "license": "MIT"
+}

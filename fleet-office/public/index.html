@@ -1,0 +1,1534 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Antria</title>
+  <link rel="icon" type="image/svg+xml" href="app-logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=20261016-surfacegrain2" />
+</head>
+<body>
+  <!-- Full-screen sign-in wall: when Claude is signed out, the whole office is blocked behind
+       this until you're back in. One button opens Claude's own browser login (email pre-filled).
+       Preview it any time with ?loginwall=1 in the URL. -->
+  <div id="auth-wall" class="auth-wall hidden" role="dialog" aria-modal="true" aria-label="Sign in to Claude">
+    <!-- Card state driven by ONE class: default (none) | is-signing | is-flow (+ has-code).
+         ONE-STEP: if Claude Code is already signed in on this computer, Log in shows a brief
+         "Signing you in…" then the wall dissolves — NO authorize screen, no browser, no code.
+         Only a genuine signed-out state reveals the browser link + copy + (progressively) the
+         paste-the-code field. Preview any time with ?loginwall=1. -->
+    <div class="auth-wall-card">
+      <div class="auth-wall-lock" aria-hidden="true">🔒</div>
+      <h2 class="auth-wall-title">You're signed out of <span data-engine-name>Claude</span></h2>
+      <p class="auth-wall-sub" id="auth-wall-sub">Your office is paused — your team can't work until you sign back in.</p>
+      <button id="auth-login-btn" class="auth-wall-btn" type="button">Log in to <span data-engine-name>Claude</span></button>
+      <p class="auth-wall-hint" id="auth-wall-hint">One click. If you're already signed in to Claude on this computer, you'll go straight through.</p>
+      <!-- FLOW-ONLY: browser link + copy + optional code + "check again". JS reveals this (toggles
+           .hidden) only once we confirm you're genuinely signed out. The code field stays gated
+           behind the card's .has-code (styles.css §4) so it appears only when the flow needs it. -->
+      <div id="auth-wall-fallback" class="auth-wall-fallback hidden">
+        <div class="auth-wall-fallback-row">
+          <a id="auth-wall-link" class="auth-wall-link" href="#" rel="noopener noreferrer">Open in browser</a>
+          <button id="auth-wall-copy" class="auth-wall-recheck" type="button">Copy link</button>
+        </div>
+        <p class="auth-wall-hint" id="auth-wall-after">You'll be back here the moment you finish signing in.</p>
+        <!-- OPTIONAL code-paste fallback: when Claude's login shows a code to paste back instead of
+             auto-completing in the browser. Gated behind .has-code; reuses the design-connector code UI. -->
+        <div id="auth-code-wrap" class="design-code-row">
+          <span id="auth-code-lead">Claude gave you a code? Paste it here to finish signing in:</span>
+          <div class="design-code-inputrow">
+            <input id="auth-code-input" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the code from the sign-in page" />
+            <button id="auth-code-submit" type="button">Finish sign-in</button>
+          </div>
+          <div id="auth-code-note" class="mcp-note"></div>
+        </div>
+        <button id="auth-wall-recheck" class="auth-wall-recheck" type="button">I've logged in — check again</button>
+      </div>
+      <!-- INSTANT-USE: visible only while .is-signing (the ~0.8s one-step spinner). -->
+      <div id="auth-signing" class="auth-wall-signing" aria-live="polite">
+        <div class="auth-wall-spinner" aria-hidden="true"></div>
+        <p class="auth-wall-signing-text">Signing you in…</p>
+      </div>
+      <!-- Quiet footer escape hatch — our own connector, not Claude-gated. A whisper, not a button. -->
+      <button id="auth-wall-vercel" class="auth-wall-foot-link" type="button">Set up deployment instead (no Claude login needed)</button>
+    </div>
+  </div>
+  <!-- First-run AUTHORIZE / CONSENT gate. On a machine that ALREADY has Claude Code
+       signed in, the office used to silently adopt that account. Instead, on first run
+       we detect the signed-in identity and require an explicit "Authorize" click before
+       the office proceeds. Once authorized (marker in office.json keyed by email),
+       normal launches skip this. Reuses the auth-wall styling. -->
+  <div id="consent-wall" class="auth-wall hidden" role="dialog" aria-modal="true" aria-label="Authorize this Claude account">
+    <div class="auth-wall-card">
+      <div class="auth-wall-lock">👋</div>
+      <h2 class="auth-wall-title">Connect your <span data-engine-name>Claude</span> account</h2>
+      <p class="auth-wall-sub" id="consent-wall-sub">This computer is already signed in to <span data-engine-name>Claude</span>. Your team will run on this account.</p>
+      <div id="consent-wall-id" class="auth-wall-hint" style="font-weight:600;font-size:15px;margin:6px 0 14px">…</div>
+      <button id="consent-authorize-btn" class="auth-wall-btn" type="button">Authorize &amp; connect this account</button>
+      <p class="auth-wall-hint" id="consent-wall-hint">Nothing runs until you approve. You can switch accounts below.</p>
+      <button id="consent-switch-btn" class="auth-wall-recheck" type="button">Use a different account</button>
+      <!-- Same copyable/clickable sign-in fallback for the switch-account browser login. -->
+      <div id="consent-switch-fallback" class="auth-wall-fallback hidden">
+        <div class="auth-wall-fallback-row">
+          <a id="consent-switch-link" class="auth-wall-link" href="#" rel="noopener noreferrer">Open in browser</a>
+          <button id="consent-switch-copy" class="auth-wall-recheck" type="button">Copy link</button>
+        </div>
+        <p class="auth-wall-hint">You'll be back here once you sign in.</p>
+      </div>
+    </div>
+  </div>
+  <!-- ============================================================================
+       ENGINE CHOOSER (WP-19, SCREEN-1 / SCREEN-1B). First screen after welcome, before
+       the consent gate. Two equal cards, no pre-selection, no "recommended". Shown only
+       when GET /api/engine returns chosen:false (fresh install / no engine key). Copy is
+       verbatim from DUAL-ENGINE-PLAN Part B. -->
+  <div id="engine-chooser" class="auth-wall hidden" role="dialog" aria-modal="true" aria-label="Choose your AI engine">
+    <div class="engine-choose-card">
+      <div id="engine-screen-1">
+        <h2 class="engine-h1">Pick the AI engine that runs your office</h2>
+        <p class="engine-sub">Your office needs one AI engine to think with. Pick the one you already pay for — everything else in the app works exactly the same either way.</p>
+        <div class="engine-cards">
+          <div class="engine-card" data-engine="claude">
+            <div class="engine-card-name">Claude</div>
+            <div class="engine-card-body">Made by Anthropic. Works with a paid Claude plan (Pro or Max).</div>
+            <div class="engine-card-req">You'll need: a Claude Pro or Max subscription</div>
+            <div class="engine-card-next">Next: we'll set it up and you'll sign in with your Claude account. Takes about 2 minutes.</div>
+            <button class="engine-card-btn" type="button" data-choose="claude">Use Claude</button>
+          </div>
+          <div class="engine-card" data-engine="codex">
+            <div class="engine-card-name">OpenAI</div>
+            <div class="engine-card-body">Made by OpenAI. Works with a paid ChatGPT plan (Plus or Pro).</div>
+            <div class="engine-card-req">You'll need: a ChatGPT Plus or Pro subscription</div>
+            <div class="engine-card-next">Next: we'll set it up and you'll sign in with your ChatGPT account. Takes about 2 minutes.</div>
+            <button class="engine-card-btn" type="button" data-choose="codex">Use OpenAI</button>
+          </div>
+        </div>
+        <p class="engine-help">Not sure which you have? Check which of these you pay for each month — your office works the same on either. <button class="engine-link" type="button" id="engine-neither-link">I don't pay for either one</button></p>
+        <p class="engine-foot">You can switch engines later in Settings.</p>
+      </div>
+      <div id="engine-screen-1b" class="hidden">
+        <h2 class="engine-h1">You'll need one paid AI plan first</h2>
+        <p class="engine-sub">Antria runs on an AI engine that you subscribe to directly — we don't resell it, so you keep control of your own account. Either one works:</p>
+        <div class="engine-plan-row"><span>Claude Pro — from $20/mo</span><button class="engine-card-btn" type="button" data-plan="https://claude.ai">Get Claude Pro</button></div><!-- purity-allow: chooser links to each engine's own subscription page -->
+        <div class="engine-plan-row"><span>ChatGPT Plus — from $20/mo</span><button class="engine-card-btn" type="button" data-plan="https://chatgpt.com">Get ChatGPT Plus</button></div>
+        <p class="engine-foot">Already subscribed? Go back and pick your engine.</p>
+        <div class="engine-1b-actions"><button class="engine-card-btn ghost" type="button" id="engine-1b-back">Back</button><button class="engine-link" type="button" id="engine-1b-quit">Quit for now</button></div>
+      </div>
+    </div>
+  </div>
+  <!-- ENGINE SETUP & SIGN-IN (WP-19, SCREEN-2 states 2a-2d + ERR-*). Shown after a choice
+       (and on the next boot after a switch). One card whose title/sub/actions swap by state. -->
+  <div id="engine-setup" class="auth-wall hidden" role="dialog" aria-modal="true" aria-label="Set up your AI engine">
+    <div class="auth-wall-card engine-setup-card">
+      <div class="engine-setup-icon" id="engine-setup-icon" aria-hidden="true">⏳</div>
+      <h2 class="auth-wall-title" id="engine-setup-title">Checking your computer…</h2>
+      <p class="auth-wall-sub" id="engine-setup-sub"></p>
+      <div id="engine-setup-actions"></div>
+      <p class="auth-wall-hint" id="engine-setup-hint"></p>
+    </div>
+  </div>
+  <!-- ENGINE SWITCH confirm (WP-21, SCREEN-4). Opened from Settings → AI engine. -->
+  <div id="engine-switch-modal" class="modal-overlay hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="engine-switch-title">
+      <div class="modal-head"><h2 id="engine-switch-title">Switch engine</h2><button id="engine-switch-close" class="icon-btn" type="button" aria-label="Close">✕</button></div>
+      <div class="modal-body">
+        <p id="engine-switch-body"></p>
+        <ul id="engine-switch-points" class="engine-switch-points"></ul>
+        <p id="engine-switch-note" class="set-lede"></p>
+        <p id="engine-switch-err" class="engine-switch-err hidden"></p>
+        <div class="engine-switch-actions">
+          <button id="engine-switch-go" class="engine-card-btn" type="button">Switch and sign in</button>
+          <button id="engine-switch-keep" class="engine-card-btn ghost" type="button">Keep current engine</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- ============================================================================
+       The office shell. A persistent left rail (channels + your work + the office)
+       beside the working column, per "Founders Office App.dc.html". Everything the
+       old topbar carried still lives here — same ids, same handlers, new home.
+       ============================================================================ -->
+  <aside id="sidebar" class="sidebar" aria-label="Office navigation">
+
+    <div class="sb-top">
+      <div class="sb-brand">
+        <img class="app-logo sb-logo" src="app-logo.svg" width="26" height="26" alt="Antria" title="Antria" draggable="false" />
+        <div class="sb-brand-text">
+          <h1 id="office-title">ANTRIA<span class="wm-dot">.ai</span></h1>
+          <p class="sub" id="app-version"></p>
+        </div>
+      </div>
+
+      <button id="new-task-btn" class="sb-new" type="button" aria-label="New task">
+        <span class="plus" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="sb-new-label">New task</span>
+        <span class="sb-kbd" aria-hidden="true">⌘N</span>
+      </button>
+
+      <!-- A one-line peek at the floor: how many people are in, how many are busy. -->
+      <button id="sb-peek" class="sb-peek" type="button" title="Your team's activity, live">
+        <span class="sb-peek-dot" aria-hidden="true"></span>
+        <span class="stat-inline" id="stat-inline">– channels · – people · – busy</span>
+        <span class="sb-peek-go" aria-hidden="true">↗</span>
+      </button>
+    </div>
+
+    <nav class="sb-nav">
+
+      <div class="sb-sec"><span>CHANNELS</span></div>
+      <div id="ch-list" class="ch-list"></div>
+
+      <div class="sb-sec"><span>YOUR WORK</span></div>
+
+      <button id="myday-btn" class="sb-item" type="button">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.7 3.5 3.8.5-2.8 2.7.7 3.8L8 10.9l-3.4 1.8.7-3.8L2.5 6.2l3.8-.5L8 2.2Z"/></svg>
+        <span class="sb-item-name">Tasks</span>
+        <span class="sb-count" id="sb-open-count"></span>
+      </button>
+
+      <button id="scheduled-btn" class="sb-item" type="button">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.2V8l2 1.4"/></svg>
+        <span class="sb-item-name">Scheduled</span>
+        <span class="sb-count topbar-badge hidden" id="scheduled-count">0</span>
+      </button>
+
+      <div class="sb-sec"><span>THE OFFICE</span></div>
+
+      <!-- The old Office/Channel toggle, kept intact so syncViewToggle() and its
+           click bindings keep working — the office half is now "The floor" rail
+           item, and the channel half is folded into the channel list above. -->
+      <div class="view-toggle" id="view-toggle-top" role="tablist" aria-label="Switch between Office and Channels">
+        <button class="vt-btn sb-item active" data-view="office" type="button" role="tab" title="Projects — every running channel, live" style="display:none" aria-hidden="true" tabindex="-1">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 8h2.4l1.6-4.4 2.6 9L11 6.4l1.1 1.6h2.1"/></svg>
+          <span class="sb-item-name">Projects</span>
+          <span class="sb-live" id="sb-floor-live"><i aria-hidden="true"></i><em id="sb-floor-count">0</em></span>
+        </button>
+        <button class="vt-btn vt-channel" data-view="channel" type="button" role="tab" title="Chat with your team">Channels</button>
+      </div>
+
+      <button id="kyt-btn" class="sb-item" type="button" title="Meet your team">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6.2" r="2.2"/><path d="M2.4 13.2c0-2 1.6-3.4 3.6-3.4s3.6 1.4 3.6 3.4"/><path d="M10.6 4.4a2 2 0 0 1 0 3.8M11.6 9.9c1.3.3 2.2 1.5 2.2 3.3"/></svg>
+        <span class="sb-item-name">Team</span>
+        <span class="sb-count" id="sb-team-count"></span>
+      </button>
+
+      <button id="learn-btn" class="sb-item" type="button" title="How your team works with you">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2c2.6 0 4.4 1.8 4.4 4 0 1.5-.8 2.6-1.9 3.3v1.4H5.5V9.5C4.4 8.8 3.6 7.7 3.6 6.2c0-2.2 1.8-4 4.4-4Z"/><path d="M6 13.4h4M6.6 11.9h2.8"/></svg>
+        <span class="sb-item-name" id="learn-nav-label">Working Style</span>
+      </button>
+
+      <button id="connectors-btn" class="sb-item" type="button">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5v3m4-3v3M4.5 5.5h7v3a3.5 3.5 0 0 1-7 0v-3ZM8 12v1.5"/></svg>
+        <span class="sb-item-name">Connectors</span>
+        <span class="sb-dotcount" id="sb-conn-count" hidden><i aria-hidden="true"></i><em>0</em></span>
+      </button>
+
+      <button id="usage-btn" class="sb-item" type="button" title="Your Claude subscription usage">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5h11"/><rect x="3.4" y="8.5" width="2.4" height="5" rx="0.5"/><rect x="6.8" y="5.5" width="2.4" height="8" rx="0.5"/><rect x="10.2" y="2.5" width="2.4" height="11" rx="0.5"/></svg>
+        <span class="sb-item-name">Usage</span>
+      </button>
+
+      <button id="settings-btn" class="sb-item" type="button">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 1.9v1.6M8 12.5v1.6M2.9 8H1.3m13.4 0h-1.6M4.4 4.4L3.3 3.3m9.4 9.4-1.1-1.1M4.4 11.6l-1.1 1.1m9.4-9.4-1.1 1.1"/></svg>
+        <span class="sb-item-name">Settings</span>
+      </button>
+
+    </nav>
+
+    <!-- The pixel-Claude nook is kept in the DOM for channel-liveliness.js, but the
+         design's rail goes straight from the shelf to the founder. -->
+    <div class="ch-nook" id="ch-nook" hidden>
+      <canvas id="nookCv"></canvas>
+      <div class="cap"><span class="st"></span><b>claude</b> · around</div>
+    </div>
+
+    <!-- Update-ready card: appears only when a downloaded app update is waiting.
+         Click relaunches the app to apply it. Wired to the Electron updater via
+         the preload bridge (window.nimishOffice); stays hidden in the browser. -->
+    <button class="sb-update hidden" id="sb-update" type="button" title="Relaunch to apply the latest update">
+      <span class="sb-update-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+      </span>
+      <span class="sb-update-text">
+        <span class="sb-update-title">Relaunch to update</span>
+        <span class="sb-update-ver" id="sb-update-ver"></span>
+      </span>
+      <span class="sb-update-go" aria-hidden="true">→</span>
+    </button>
+
+    <div class="sb-foot">
+      <span class="sb-me" id="sb-me" aria-hidden="true">FO</span>
+      <div class="sb-me-text">
+        <span class="sb-me-name" id="sb-me-name">Founder</span>
+        <span class="sb-me-sub" id="sb-me-sub">Your office</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <div class="app-main">
+
+    <!-- The working column's header: what you're looking at, and how it's doing. -->
+    <header class="topbar">
+      <div class="tb-head">
+        <div class="tb-titles">
+          <div class="tb-title-row">
+            <h2 class="tb-title" id="tb-title">Projects</h2>
+            <!-- Rename lives HERE — the roomy topbar where the open channel's name shows.
+                 Visible only inside a channel (toggled in renderShellHead). -->
+            <button id="tb-rename" class="tb-rename hidden" type="button" title="Rename channel" aria-label="Rename channel"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <span class="tb-chip" id="tb-chip" hidden><span class="tb-chip-dot"></span><span class="tb-chip-text"></span></span>
+          </div>
+          <p class="tb-sub" id="tb-sub">Every running channel, live — who's on it and what they're doing right now.</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Quiet current-engine verification indicator (SCREEN-3 spirit: brand-neutral,
+             unobtrusive, but unambiguous). data-engine-name is filled from window.ENGINE
+             .displayName → "Claude" / "OpenAI". -->
+        <span class="engine-pill" id="engine-pill" title="The AI engine running your office">Running on <span data-engine-name>Claude</span></span>
+        <div class="live" id="live"><span class="live-dot"></span><span id="live-text">connecting…</span></div>
+
+        <!-- Office radio: plays a YouTube live stream as audio only -->
+        <div id="radio" class="radio">
+          <button id="radio-toggle" class="radio-btn" type="button" aria-pressed="false" title="Office radio — YouTube live, audio only">
+            <span class="radio-ico" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 12V4.6l6.6-1.4V10"/><ellipse cx="4.3" cy="12.1" rx="1.9" ry="1.6"/><ellipse cx="10.9" cy="10.1" rx="1.9" ry="1.6"/></svg>
+            </span>
+            <span class="radio-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="radio-label" id="radio-label">RADIO OFF</span>
+          </button>
+        </div>
+
+      </div>
+    </header>
+
+  <!-- Persistent "Needs You" bar: every desk that wants the founder, as a row of
+       clickable chips. Always visible when something needs attention, so the
+       founder never has to hunt the floor. Populated by render() in app.js. -->
+  <div id="needsyou-bar" class="needsyou-bar hidden" aria-label="Needs your attention"></div>
+
+  <!-- Radio audio sink: a YouTube embed kept offscreen (audio only). -->
+  <div id="radio-embed" aria-hidden="true"></div>
+
+  <!-- ========================================================================
+       The working column. Every destination in the rail is a view in here —
+       Team, Connectors, Scheduled, Inbox, Founder First and Settings are pages,
+       not dialogs, exactly as "Founders Office App.dc.html" draws them.
+       ======================================================================== -->
+  <div class="view-host" id="view-host">
+
+  <section id="floor-view" class="view view-floor hidden" aria-label="The floor">
+    <div class="view-scroll">
+      <div class="floor-wrap">
+
+        <div class="floor-legend">
+          <span class="fl-live"><span class="fl-pip" aria-hidden="true"></span><span id="floor-clock">FLOOR IS LIVE</span></span>
+          <span class="fl-count" id="floor-count"></span>
+          <div class="fl-rule"></div>
+          <div class="fl-keys">
+            <span class="fl-key working"><i></i>WORKING ON IT</span>
+            <span class="fl-key help"><i></i>NEEDS YOUR HELP</span>
+            <span class="fl-key delivered"><i></i>DELIVERED</span>
+          </div>
+        </div>
+
+        <div class="floor-card" id="floor-card">
+          <canvas id="floor-canvas"></canvas>
+        </div>
+
+        <div id="empty" class="scene-empty hidden">
+          <h2>The floor is quiet</h2>
+          <p>Nothing going yet. Hit <strong>＋ New task</strong> and say what you need in plain words —
+             the right people pick it up and get to work.</p>
+          <div class="empty-examples">
+            <button class="ex-chip" type="button">Write a launch announcement for my product</button>
+            <button class="ex-chip" type="button">Research my top 3 competitors and summarize</button>
+            <button class="ex-chip" type="button">Draft a week of LinkedIn posts</button>
+          </div>
+        </div>
+        <div id="overflow-note" class="hidden"></div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================================
+       ACTIVITY — replaces "The floor". A dead-simple, low-cost read of every
+       running channel: static DOM cards grouped by working folder, each showing
+       the channel name, its crew, and what they're doing right now. NO canvas,
+       NO requestAnimationFrame, NO per-frame redraw. Cards are patched only when
+       the office snapshot actually changes (see renderActivity() in app.js) —
+       driven by the same office SSE/poll that already runs, never its own loop. -->
+  <section id="activity-view" class="view view-activity hidden" aria-label="Projects">
+    <div class="view-scroll">
+      <div class="act-wrap">
+        <div id="act-groups" class="act-groups"></div>
+        <div id="act-empty" class="act-empty hidden">
+          <h2>Nothing running</h2>
+          <p>No channels are working right now. Hit <strong>＋ New task</strong> and say what you need in plain words — the right people pick it up and get to work.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Founder channel — layout:
+       CHAT is the spine glued to the composer (newest at bottom, always). PULSE + NEEDS YOU stay
+       pinned in a non-scrolling top strip. The RIGHT NOW / TODAY / EARLIER activity feed moves OUT of
+       the chat scroll into a collapsible right-hand rail. Big moments whisper ONE muted line into chat. -->
+  <section id="founder-view" class="view view-founder hidden" aria-label="the Founder">
+    <div class="fv-body">
+      <!-- SPINE: pinned strip (pulse + needs) · chat scroll · composer -->
+      <div class="fv-spine">
+        <div class="fv-topstrip">
+          <div class="fv-pulse">
+            <span class="fv-pip" aria-hidden="true"></span>
+            <span class="fv-pulse-text" id="fv-pulse">Reading the floor…</span>
+            <button class="fv-pulse-go" id="fv-see-floor" type="button">See activity <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px"><path d="M7 17 17 7M9 7h8v8"/></svg></button>
+            <button class="fv-pulse-go" id="fv-board-btn" type="button"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg> Whiteboard</button>
+          </div>
+          <section class="fv-sec" id="fv-needs-sec">
+            <div class="fv-sec-head accent"><span class="fv-sec-label">NEEDS YOU</span><div class="fv-rule"></div><span class="fv-sec-count" id="fv-needs-count"></span></div>
+            <div class="fv-needs" id="fv-needs"></div>
+          </section>
+        </div>
+
+        <div class="fv-chat-scroll" id="fv-chat-sec">
+          <div class="fv-chat" id="fv-chat"></div>
+        </div>
+
+        <div class="fv-ask">
+          <div class="fv-ask-wrap">
+            <div class="fv-ask-box composer">
+              <textarea id="fv-ask-input" rows="1" placeholder="Ask anything — what is blocked, what shipped, what needs you…"></textarea>
+              <div class="composer-bar">
+                <div class="composer-tools"></div>
+                <div class="composer-actions">
+                  <button id="fv-ask-send" class="fv-ask-send" type="button"><span class="chs-label">Ask</span><svg class="kbd-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg></button>
+                </div>
+              </div>
+            </div>
+            <span class="fv-ask-note">YOUR CHAT STAYS HERE · ACTIVITY LIVES IN THE RAIL →</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACTIVITY RAIL: collapsed to a slim strip by default; click to expand the ledger. -->
+      <aside class="fv-rail" id="fv-rail">
+        <div class="fv-rail-head" id="fv-rail-head">
+          <button class="fv-rail-toggle" id="fv-rail-toggle" type="button" title="Show activity" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8h2.6l1.6-4 2.6 8 1.6-4h2.6"/></svg><span class="fv-rail-badge" id="fv-rail-badge" hidden>0</span>
+          </button>
+          <div class="fv-rail-title">
+            <div class="t">Activity</div>
+            <div class="s" id="fv-rail-summary">Reading the floor…</div>
+          </div>
+          <span class="fv-rail-chevron" aria-hidden="true">▸</span>
+        </div>
+        <div class="fv-rail-collapsed" id="fv-rail-collapsed">
+          <div class="fv-rail-chip" id="fv-rail-chip">0<small>working</small></div>
+          <div class="fv-rail-vlabel">Activity · tap to open</div>
+        </div>
+        <div class="fv-rail-body">
+          <section class="fv-sec fv-rail-sec">
+            <div class="fv-sec-head"><span class="fv-sec-label">RIGHT NOW</span><div class="fv-rule"></div></div>
+            <div class="fv-lines" id="fv-now"></div>
+          </section>
+          <section class="fv-sec fv-rail-sec">
+            <div class="fv-sec-head"><span class="fv-sec-label">TODAY SO FAR</span><div class="fv-rule"></div></div>
+            <div class="fv-lines" id="fv-today"></div>
+          </section>
+          <section class="fv-sec fv-rail-sec">
+            <div class="fv-sec-head"><span class="fv-sec-label">EARLIER</span><div class="fv-rule"></div></div>
+            <div class="fv-lines" id="fv-past"></div>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <div id="channel-overlay" class="channel-overlay hidden">
+    <div class="channel-workspace" role="dialog" aria-modal="true" aria-label="Team channels">
+      <section class="ch-main">
+        <header class="ch-head">
+          <div class="ch-title">
+            <button id="ch-back" class="icon-btn ch-back" type="button" aria-label="Back to channels"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <span class="ch-hash">#</span><span id="ch-name" class="ch-name">channel</span>
+            <button id="ch-rename" class="icon-btn ch-rename hidden" type="button" title="Rename this channel" aria-label="Rename this channel"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <span id="ch-priv" class="ch-priv" title="Only you and this team can see this channel"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> private</span>
+            <span id="ch-status" class="status-pill idle hidden"><span class="dot"></span>idle</span>
+          </div>
+          <div class="ch-head-right">
+            <button id="ch-close" class="icon-btn" type="button" title="Close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg> Close</button>
+          </div>
+        </header>
+        <div id="ch-members" class="ch-members"></div>
+        <div id="ch-folder" class="ch-folder hidden"></div>
+        <div id="ch-board-bar" class="ch-board-bar hidden"></div>
+        <div id="ch-chatmode-bar" class="ch-chatmode-bar hidden"><span class="ccm-txt"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5z"/></svg> <b>Chat mode is on</b> — I'll answer your questions, nothing gets built.</span><button id="ch-chatmode-off" class="ccm-off" type="button">Turn off & give work ▶</button></div>
+        <div id="ch-quick-settings" class="ch-quick-settings hidden"></div>
+        <div id="ch-stream" class="ch-stream" aria-live="polite"></div>
+        <button id="ch-jump" class="ch-jump hidden" type="button">↓ New messages</button>
+        <div id="ch-live-strip" class="ch-live-strip hidden" role="status" aria-live="polite"></div>
+        <div id="ch-pending" class="ch-pending hidden"></div>
+        <div id="ch-attach-chips" class="ch-attach-chips hidden"></div>
+        <div id="ch-mention-menu" class="ch-mention-menu hidden"></div>
+        <div id="ch-yourturn-bar" class="ch-yourturn-bar hidden">
+          <span class="cyt-msg">Your turn — comment to revise, or accept it.</span>
+          <button id="ch-markdone" class="btn-primary cyt-btn" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> Mark done</button>
+          <span class="cyt-thumbs" title="Tell Antria if this hit the mark — it learns your style">
+            <button class="cyt-thumb" data-vote="up" type="button" aria-label="Nailed it">👍</button>
+            <button class="cyt-thumb" data-vote="down" type="button" aria-label="Off the mark">👎</button>
+          </span>
+        </div>
+        <div id="ch-queue-tray" class="ch-queue-tray hidden"></div>
+        <form id="ch-composer" class="ch-composer composer">
+          <input type="file" id="ch-attach-input" class="hidden" multiple />
+          <textarea id="ch-input" class="ch-input" rows="1" placeholder="Tell the team what to do… (or start with @btw to just ask)" aria-label="Message the team"></textarea>
+          <div class="composer-bar">
+            <div class="composer-tools">
+              <button type="button" id="ch-attach-btn" class="ch-attach-btn" title="Attach a file" aria-label="Attach a file"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a5 5 0 0 1-7.07-7.07l9.19-9.19a3.5 3.5 0 0 1 4.95 4.95l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+            </div>
+            <div class="composer-actions">
+              <button type="button" id="ch-ask-toggle" class="ch-ask-toggle" role="switch" aria-checked="false" title="Chat mode — I answer, nothing gets built. Stays on until you turn it off."><svg class="ch-ask-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span class="ch-ask-label">Chat mode</span><span class="ch-ask-kbd" id="ch-ask-kbd" aria-hidden="true">⌘/</span></button>
+              <button type="button" id="ch-stop" class="ch-stop hidden" title="Stop the task running now"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg> Stop</button>
+              <button id="ch-send" class="ch-send" type="submit"><span class="chs-label">Send</span><svg class="kbd-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg></button>
+            </div>
+          </div>
+        </form>
+        <div id="ch-archived-bar" class="ch-archived-bar hidden">
+          <span>📦 This team was released — its work is kept here. <button id="ch-delete-forever" class="link-danger" type="button">Delete forever</button></span>
+          <button id="ch-rehire" class="btn-primary" type="button">↻ Rehire</button>
+        </div>
+      </section>
+      <!-- Right preview pane: a worker's output (artifact / file / "what I did") shown
+           beside the chat, Claude-artifacts style. Hidden until the founder opens something. -->
+      <section id="ch-preview" class="ch-preview hidden" aria-label="Preview">
+        <header class="ch-preview-head">
+          <span id="ch-preview-title" class="ch-preview-title">Preview</span>
+          <div class="ch-preview-acts">
+            <button id="ch-preview-full" class="btn-ghost ch-preview-full hidden" type="button">⤢ Full screen</button>
+            <button id="ch-preview-close" class="icon-btn" type="button" aria-label="Close preview">✕</button>
+          </div>
+        </header>
+        <div id="ch-preview-body" class="ch-preview-body"></div>
+      </section>
+    </div>
+  </div>
+
+
+  <div id="myday-overlay" class="modal-overlay hidden">
+    <div class="modal myday-modal ff" role="dialog" aria-modal="true" aria-labelledby="myday-title">
+      <div class="modal-head">
+        <div class="myday-head-title">
+          <h2 id="myday-title">★ Tasks</h2>
+          <span class="myday-tagline">Your Northstar — the one thing that matters, first.</span>
+        </div>
+        <div class="myday-head-actions">
+          <span class="myday-daycount" id="myday-daycount"></span>
+          <span class="ff-datechip" id="ff-datechip"></span>
+          <button id="myday-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body myday-body ff-body" id="myday-body">
+        <!-- Tabs -->
+        <nav class="ff-nav" id="ff-nav" role="tablist">
+          <button data-view="today" class="ff-tab on" type="button">Focus <span class="ff-cnt" id="ff-c-today">0</span></button>
+          <button data-view="all" class="ff-tab" type="button">All Tasks <span class="ff-cnt" id="ff-c-all">0</span></button>
+          <button data-view="role" class="ff-tab" type="button">By Role</button>
+          <button data-view="done" class="ff-tab" type="button">Done / Review <span class="ff-cnt" id="ff-c-done">0</span></button>
+        </nav>
+
+        <!-- Fast capture -->
+        <div class="ff-addwrap">
+          <div class="ff-addrow">
+            <input id="myday-desc" class="ff-title" type="text" spellcheck="true" autocomplete="off"
+                   placeholder="Add a task…  (type it, press Enter)" />
+            <button id="ff-details-toggle" class="btn-ghost ff-details-toggle" type="button" aria-expanded="false" title="Set role, due date, effort before adding">＋ Details</button>
+            <button id="myday-add" class="btn-primary ff-addbtn" type="button">Add</button>
+          </div>
+          <div class="ff-addmeta hidden" id="ff-addmeta">
+            <label>Role</label>
+            <select id="ff-role" class="ff-sel">
+              <option>Product</option><option>Sales</option><option>Fundraising</option><option>Hiring</option><option>Ops</option><option>Personal</option>
+            </select>
+            <label>Due</label>
+            <input type="date" id="ff-due" class="ff-sel" aria-label="Deadline (optional)" />
+            <label>Effort</label>
+            <div class="seg ff-seg" id="ff-effort" role="group" aria-label="Effort">
+              <button type="button" data-v="1" class="seg-btn active">S</button>
+              <button type="button" data-v="3" class="seg-btn">M</button>
+              <button type="button" data-v="5" class="seg-btn">L</button>
+            </div>
+            <label>Impact</label>
+            <select id="ff-impact" class="ff-sel">
+              <option value="5">5 · Critical</option><option value="4" selected>4 · High</option><option value="3">3 · Medium</option><option value="2">2 · Low</option><option value="1">1 · Minor</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Proactive nudges -->
+        <div class="ff-nudges" id="ff-nudges"></div>
+
+        <!-- FOCUS view -->
+        <section class="ff-view" id="ff-view-today">
+          <div class="ff-hero">
+            <div class="ff-hero-head"><span class="ff-star">★</span> Focus 3 — today's one thing that matters</div>
+            <div class="ff-hero-sub" id="ff-heroSub">The three highest-leverage moves. Everything else can wait.</div>
+            <div class="ff-f3" id="ff-f3"></div>
+          </div>
+          <div class="ff-sec-h"><h3>Today's ranked queue</h3><span class="ff-pill" id="ff-todayPill">0 tasks</span></div>
+          <div class="ff-list" id="ff-todayList"></div>
+        </section>
+
+        <!-- ALL view -->
+        <section class="ff-view hidden" id="ff-view-all">
+          <div class="ff-sec-h"><h3>All open tasks</h3><div class="ff-filters" id="ff-allFilters"></div></div>
+          <div class="ff-list" id="ff-allList"></div>
+        </section>
+
+        <!-- ROLE view -->
+        <section class="ff-view hidden" id="ff-view-role">
+          <div class="ff-sec-h"><h3>By role</h3><span class="ff-pill">Grouped board</span></div>
+          <div class="ff-board" id="ff-board"></div>
+        </section>
+
+        <!-- DONE view -->
+        <section class="ff-view hidden" id="ff-view-done">
+          <div class="ff-stats" id="ff-stats"></div>
+          <div class="ff-sec-h">
+            <h3>Completed</h3>
+            <div class="ff-done-actions">
+              <span class="ff-pill" id="ff-donePill">0 done</span>
+              <button id="myday-endday" class="btn-ghost myday-mini" type="button" title="Archive done, carry the rest to tomorrow">End the day</button>
+            </div>
+          </div>
+          <span class="myday-endnote" id="myday-endnote"></span>
+          <div class="ff-list" id="ff-doneList"></div>
+          <div class="ff-arc" id="ff-archive-list"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+
+
+
+  <div id="auto-overlay" class="modal-overlay hidden">
+    <div class="modal auto-modal" role="dialog" aria-modal="true" aria-labelledby="auto-title">
+      <div class="modal-head">
+        <h2 id="auto-title">🔁 Scheduled tasks <span class="muted" id="auto-count"></span></h2>
+        <button id="auto-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="auto-list" class="auto-list"></div>
+        <p class="team-note">Recurring tasks run automatically while the office is open. Start one from <strong>＋ New</strong> — pick how often under <strong>Repeat</strong>.</p>
+      </div>
+    </div>
+  </div>
+
+
+  <div id="kyt-overlay" class="modal-overlay hidden">
+    <div class="modal kyt-modal" role="dialog" aria-modal="true" aria-labelledby="kyt-title">
+      <div class="modal-head kyt-head">
+        <div>
+          <div class="kyt-kicker">Know your team</div>
+          <h2 id="kyt-title">Your company. Your name. <em>A full team.</em></h2>
+          <p class="kyt-sub">You bring the idea and the calls; a team of specialists does the actual work — planning it, building it, shipping it — and tells you what happened in plain English.</p>
+        </div>
+        <button id="kyt-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><div id="kyt-grid" class="kyt-grid"></div>
+        <div class="kyt-note"><b>What "knows" means:</b> every skill your team has is a battle-tested way of working — refined the way a seasoned pro would do the job — not a bag of random tricks. You're not gambling on guesses; you're running the playbook that already works.</div>
+      </div>
+    </div>
+  </div>
+
+
+  <div id="mcp-overlay" class="modal-overlay hidden">
+    <div class="modal mcp-modal" role="dialog" aria-modal="true" aria-labelledby="mcp-title">
+      <div class="modal-head">
+        <h2 id="mcp-title">🔌 Connectors <span class="muted" id="mcp-count"></span></h2>
+        <div class="mcp-head-actions">
+          <span id="mcp-updated" class="mcp-updated"></span>
+          <button id="mcp-refresh" class="btn-ghost" type="button"><span class="mcp-spin">↻</span> Refresh</button>
+          <button id="mcp-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="mcp-browse-row">
+          <span class="muted">Popular tools like Gmail, Slack, Google Drive and more.</span>
+          <button id="mcp-browse" class="btn-primary" type="button">Browse more connectors ↗</button>
+        </div>
+        <div id="vercel-card" class="mcp-row connector-card">
+          <div class="mcp-row-l">
+            <div class="mcp-name"><img class="mcp-name-logo" src="assets/connectors/vercel.svg" alt="" width="16" height="16"> Vercel <span class="muted">Deploy your site live</span></div>
+            <div class="mcp-endpoint" id="vercel-sub">Checking your deploy account…</div>
+          </div>
+          <span class="mcp-badge unknown" id="vercel-badge">—</span>
+          <div class="mcp-act" id="vercel-act"></div>
+        </div>
+        <div class="mcp-note" id="vercel-note"></div>
+        <div id="design-card" class="mcp-row connector-card">
+          <div class="mcp-row-l">
+            <div class="mcp-name"><img class="mcp-name-logo" src="assets/connectors/claude.svg" alt="" width="16" height="16"> Claude Design <span class="muted">Let your Designer pull from your Claude Design projects</span></div>
+            <div class="mcp-endpoint" id="design-sub">Checking your design access…</div>
+          </div>
+          <span class="mcp-badge unknown" id="design-badge">—</span>
+          <div class="mcp-act" id="design-act"></div>
+        </div>
+        <div class="mcp-note" id="design-note"></div>
+        <div class="mcp-note hidden" id="design-link-wrap">
+          <span id="design-link-lead">Didn’t open? Click here to connect Claude Design:</span>
+          <div class="design-link-row">
+            <a id="design-link" href="#" target="_blank" rel="noopener">Opening…</a>
+            <button id="design-link-copy" type="button">Copy</button>
+          </div>
+          <div id="design-code-wrap" class="design-code-row">
+            <span id="design-code-lead">Got a code instead? Paste it here to finish connecting:</span>
+            <div class="design-code-inputrow">
+              <input id="design-code-input" type="text" spellcheck="false" autocomplete="off" placeholder="Paste the code from the sign-in page" />
+              <button id="design-code-submit" type="button">Connect</button>
+            </div>
+            <div id="design-code-note" class="mcp-note"></div>
+          </div>
+        </div>
+        <section id="cxc-catalog" class="cxc-catalog">
+          <div class="cxc-head">
+            <div class="cxc-head-l"><span class="cxc-title">Popular connectors</span><span class="muted cxc-sub">Connect a tool so your team can use its data.</span></div>
+            <input id="cxc-search" class="cxc-search" type="search" spellcheck="false" placeholder="Search connectors…" aria-label="Search connectors" />
+          </div>
+          <div id="cxc-filters" class="cxc-filters">
+            <button class="cxc-chip on" type="button" data-filter="all">All</button>
+            <button class="cxc-chip" type="button" data-filter="connected">Connected</button>
+            <button class="cxc-chip" type="button" data-filter="attention">Needs attention<span class="cxc-chip-n"></span></button>
+            <span id="cxc-updated" class="cxc-updated"></span>
+          </div>
+          <div id="cxc-grid" class="cxc-grid"><div class="mcp-loading">Loading connectors…</div></div>
+        </section>
+        <details class="mcp-advanced">
+          <summary>Advanced — all connectors (raw) <span class="muted">(every MCP server, incl. custom + non-catalog)</span></summary>
+          <div id="mcp-list" class="mcp-list"><div class="mcp-loading">Checking your connectors…</div></div>
+        </details>
+        <details class="mcp-add">
+          <summary>＋ Add a custom connector <span class="muted">(technical — for popular tools, use Connect above instead)</span></summary>
+          <div class="mcp-form">
+            <div class="field-row">
+              <label class="field grow"><span class="field-label">Name</span>
+                <input id="mcp-name" type="text" spellcheck="false" placeholder="e.g. My Database" /></label>
+              <label class="field"><span class="field-label">Type</span>
+                <select id="mcp-transport">
+                  <option value="stdio">Command (stdio)</option>
+                  <option value="http">Remote (http)</option>
+                  <option value="sse">Remote (sse)</option>
+                </select></label>
+            </div>
+            <label class="field"><span class="field-label" id="mcp-endpoint-label">Command to run</span>
+              <input id="mcp-endpoint" type="text" spellcheck="false" placeholder="npx -y @modelcontextprotocol/server-filesystem ~/Documents" /></label>
+            <label class="field"><span class="field-label" id="mcp-extra-label">Environment variables <span class="muted">(KEY=value, one per line)</span></span>
+              <textarea id="mcp-extra" rows="2" spellcheck="false" placeholder="API_KEY=..."></textarea></label>
+            <div class="field-row">
+              <label class="field"><span class="field-label">Available in</span>
+                <select id="mcp-scope"><option value="user">All projects</option><option value="local">This folder only</option></select></label>
+              <div class="mcp-add-actions"><button id="mcp-add-btn" class="btn-primary" type="button">Add connector</button></div>
+            </div>
+            <div class="mcp-note" id="mcp-note"></div>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+
+  <div id="settings-overlay" class="modal-overlay hidden">
+    <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">Settings</h2>
+        <button id="settings-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="set-sec"><span class="set-sec-label">APPEARANCE</span><span class="set-sec-rule"></span></div>
+        <p class="set-lede">Theme sets the paper and accent for the whole office, including the floor.</p>
+        <div class="thm-grid" id="thm-grid">
+          <button class="thm" type="button" data-theme="cool-paper">
+            <span class="thm-swatch" aria-hidden="true"><span style="background:#F3F6F8"></span><span style="background:#DFE7EB"></span><span style="background:#2E7D8A"></span></span>
+            <span class="thm-text"><span class="thm-name">Cool paper</span><span class="thm-note">cool grey</span></span>
+            <svg class="thm-tick" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7"/></svg>
+          </button>
+          <button class="thm" type="button" data-theme="warm-paper">
+            <span class="thm-swatch" aria-hidden="true"><span style="background:#F8F6F3"></span><span style="background:#EBE5D9"></span><span style="background:#8A6A2E"></span></span>
+            <span class="thm-text"><span class="thm-name">Warm paper</span><span class="thm-note">warm · original</span></span>
+            <svg class="thm-tick" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7"/></svg>
+          </button>
+          <button class="thm" type="button" data-theme="slate-ink">
+            <span class="thm-swatch" aria-hidden="true"><span style="background:#F4F5F8"></span><span style="background:#E0E3EC"></span><span style="background:#4A5A9C"></span></span>
+            <span class="thm-text"><span class="thm-name">Slate ink</span><span class="thm-note">cool · deep blue</span></span>
+            <svg class="thm-tick" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7"/></svg>
+          </button>
+          <button class="thm" type="button" data-theme="sage-studio">
+            <span class="thm-swatch" aria-hidden="true"><span style="background:#F4F7F3"></span><span style="background:#E1E9DE"></span><span style="background:#3E8A62"></span></span>
+            <span class="thm-text"><span class="thm-name">Sage studio</span><span class="thm-note">muted green</span></span>
+            <svg class="thm-tick" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7"/></svg>
+          </button>
+          <button class="thm" type="button" data-theme="clay-dusk">
+            <span class="thm-swatch" aria-hidden="true"><span style="background:#F9F5F4"></span><span style="background:#ECE1DF"></span><span style="background:#A85A63"></span></span>
+            <span class="thm-text"><span class="thm-name">Clay dusk</span><span class="thm-note">warm rose</span></span>
+            <svg class="thm-tick" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.4 8.6l3 3 6.2-7"/></svg>
+          </button>
+        </div>
+
+        <div class="set-sec"><span class="set-sec-label">WORKSPACE</span><span class="set-sec-rule"></span></div>
+        <p class="set-lede">Where your team works, and how smart they are by default.</p>
+
+        <div class="set-item-row">
+          <div class="set-item-l">
+            <span class="set-item-title">📁 Working folder</span>
+            <span class="set-item-sub" id="set-dir-val">Not set yet</span>
+          </div>
+          <button id="set-dir-change" class="btn-ghost" type="button">Change…</button>
+        </div>
+        <input id="set-dir-input" type="hidden" />
+
+        <div class="set-sec"><span class="set-sec-label">AI ENGINE</span><span class="set-sec-rule"></span></div>
+        <div class="set-item-row">
+          <div class="set-item-l">
+            <span class="set-item-title">🤖 AI engine</span>
+            <span class="set-item-sub" id="set-engine-val">Your office runs on <span data-engine-name>Claude</span>.</span>
+          </div>
+          <button id="set-engine-switch" class="btn-ghost" type="button">Switch…</button>
+        </div>
+        <!-- On-demand "Switch Claude account": opens the account/authorize card (same machinery as
+             the old first-run consent gate) so a founder can deliberately switch Claude accounts.
+             This is the ONLY entry to that card now — it never auto-shows on the sign-in happy path.
+             Claude engine only (hidden for Codex, which switches via the AI-engine row above). -->
+        <div class="set-item-row" id="set-acct-row">
+          <div class="set-item-l">
+            <span class="set-item-title">👤 Claude account</span>
+            <span class="set-item-sub" id="set-acct-val">Signed in to <span data-engine-name>Claude</span>.</span>
+          </div>
+          <button id="set-acct-switch" class="btn-ghost" type="button">Switch account…</button>
+        </div>
+
+        <div class="set-model-block">
+          <span class="set-item-title">🧠 Default model</span>
+          <p class="set-lede set-model-lede">The brain your team uses by default. Balanced fits most work.</p>
+          <div class="seg set-model-seg" id="set-model" role="group" aria-label="Default model">
+            <button type="button" data-tier="fast" class="seg-btn">Quick (Haiku)</button>
+            <button type="button" data-tier="balanced" class="seg-btn">Balanced (Sonnet)</button>
+            <button type="button" data-tier="deep" class="seg-btn active">Deep (Opus)</button>
+            <button type="button" data-tier="ultra" class="seg-btn">Ultra (Fable)</button>
+          </div>
+        </div>
+
+        <!-- IMAGE GENERATION settings removed: the ChatGPT/Codex image path was ripped out. -->
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Usage: the founder's Claude subscription usage (percent used, resets, subagents) -->
+  <div id="usage-overlay" class="modal-overlay hidden">
+    <div class="modal usage-modal" role="dialog" aria-modal="true" aria-labelledby="usage-title">
+      <div class="modal-head">
+        <h2 id="usage-title">📊 Usage</h2>
+        <div class="usage-head-actions">
+          <span class="usage-updated" id="usage-updated"></span>
+          <button id="usage-refresh" class="icon-btn" type="button" aria-label="Refresh usage" title="Refresh now">⟳</button>
+          <button id="usage-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="usage-body" class="usage-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <section id="newtask-view" class="view view-newtask modal-overlay hidden" aria-label="New task">
+    <div class="modal composer-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button id="modal-close" class="icon-btn composer-close" type="button" aria-label="Back" title="Back">←</button>
+      <div class="modal-body composer-stage" id="modal-body">
+        <!-- Channel-style header: reads like you're already in a private channel. -->
+        <div class="nt-head">
+          <span class="nt-hash">#</span>
+          <span class="nt-name">New Tasks..</span>
+          <span class="nt-pill nt-lock">🔒 private</span>
+          <span class="nt-spacer"></span>
+          <span class="nt-pill nt-idle"><span class="nt-dot"></span>idle</span>
+        </div>
+
+        <h2 id="modal-title" class="composer-title nt-intro-title">Start a new task</h2>
+        <p class="nt-intro-sub">Tell the team what you need. They'll pick it up like any coworker would.</p>
+
+        <div class="nt-composer nt-simple">
+
+          <!-- THE BOX: one text box; + attach (left) and Send to team (right) INSIDE it. -->
+          <div class="nt-box">
+            <textarea id="task-input" spellcheck="true" autofocus
+              placeholder="What do you need done? Say it like you'd tell a coworker."></textarea>
+            <div class="nt-inline">
+              <input type="file" id="task-attach-input" class="hidden" multiple />
+              <button type="button" id="task-attach-btn" class="nt-attach" title="Attach files or paste a screenshot" aria-label="Attach files">+</button>
+              <span class="nt-inline-spacer"></span>
+              <span class="nt-hint" id="submit-hint">Enter to send · Shift+Enter for newline</span>
+              <button id="launch-btn" class="nt-send" type="button">
+                Send to team
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="task-attach-chips" class="ch-attach-chips task-attach-chips hidden"></div>
+          <div id="team-preview" class="team-preview hidden"></div>
+
+          <!-- CAPSULE ROW directly below the box — 4 compact pill dropdowns.
+               Every control reuses the wired element/ids; #legacy-fields stays hidden so
+               the submit path is unchanged. -->
+          <div class="nt-capsules">
+
+            <!-- Project (renamed from folder) -->
+            <div class="cap" id="cap-project">
+              <button type="button" class="cap-trigger" id="folder-search-btn" aria-haspopup="true" aria-expanded="false">
+                <span class="cap-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+                <span class="cap-pre">Project</span> <span class="cap-val nt-folder-tag" id="nt-folder-tag">Default project</span>
+                <span class="cap-caret">▾</span>
+              </button>
+              <div class="cap-pop" id="project-pop">
+                <div class="cap-head">Project</div>
+                <button type="button" class="cap-opt" data-project="__default__"><span class="lead"><span>🏠 Default project</span><span class="sub" id="nt-default-dir">~/Documents/Office Work</span></span><span class="tick">✓</span></button>
+                <div class="cap-div"></div>
+                <div class="cap-head">Recent</div>
+                <div id="project-recent"></div>
+                <div class="cap-div"></div>
+                <input class="cap-path-in" id="dir-input" type="text" spellcheck="false" placeholder="Or paste/type a folder path" />
+                <button type="button" class="cap-opt" id="folder-browse"><span class="lead"><span>Browse…</span></span></button>
+              </div>
+            </div>
+
+            <!-- Mode -->
+            <div class="cap set" id="cap-mode">
+              <button type="button" class="cap-trigger" id="workmode-trigger" aria-haspopup="true" aria-expanded="false">
+                <span class="cap-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 13l4 4L19 7"/></svg></span>
+                <span class="cap-pre">Mode</span> <span class="cap-val" id="nt-mode-val">Get to Work</span>
+                <span class="cap-caret">▾</span>
+              </button>
+              <div class="cap-pop" id="workmode-picker" role="radiogroup" aria-label="How should we work on this?">
+                <div class="cap-head">Mode</div>
+                <button type="button" class="cap-opt sel" data-work="handle" role="radio" aria-checked="true"><span class="lead"><span>Get to Work</span><span class="sub">Team executes and delivers</span></span><span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-work="chat" role="radio" aria-checked="false"><span class="lead"><span>Brainstorm</span><span class="sub">Think it through, no changes made</span></span><span class="tick">✓</span></button>
+              </div>
+            </div>
+
+            <!-- Model -->
+            <div class="cap" id="cap-model">
+              <button type="button" class="cap-trigger" id="nt-model-trigger" aria-haspopup="true" aria-expanded="false">
+                <span class="cap-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2"/></svg></span>
+                <span class="cap-pre">Model</span> <span class="cap-val" id="nt-model-label">Default</span>
+                <span class="cap-caret">▾</span>
+              </button>
+              <div class="cap-pop" id="model-seg">
+                <div class="cap-head">Model / effort</div>
+                <button type="button" class="cap-opt sel" data-tier="__default__"><span class="lead"><span class="m-label">Default</span><span class="sub">Your Settings default</span></span><span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-tier="fast"><span class="lead"><span class="m-label">Quick (Haiku)</span></span><span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-tier="balanced"><span class="lead"><span class="m-label">Balanced (Sonnet)</span></span><span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-tier="deep"><span class="lead"><span class="m-label">Deep (Opus)</span></span><span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-tier="ultra"><span class="lead"><span class="m-label">Ultra (Fable)</span></span><span class="tick">✓</span></button>
+                <div class="cap-note">Labels come from your active engine. On Codex these read the Codex model names.</div>
+              </div>
+            </div>
+
+            <!-- Frequency (was Repeat) -->
+            <div class="cap" id="cap-freq">
+              <button type="button" class="cap-trigger" id="nt-repeat-trigger" aria-haspopup="true" aria-expanded="false">
+                <span class="cap-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 2l3 3-3 3"/><path d="M20 5H8a4 4 0 0 0-4 4v1"/><path d="M7 22l-3-3 3-3"/><path d="M4 19h12a4 4 0 0 0 4-4v-1"/></svg></span>
+                <span class="cap-pre">Frequency</span> <span class="cap-val" id="nt-repeat-label">Just once</span>
+                <span class="cap-caret">▾</span>
+              </button>
+              <div class="cap-pop seg-repeat" id="repeat-seg" role="radiogroup" aria-label="How often to repeat">
+                <div class="cap-head">How often</div>
+                <button type="button" class="cap-opt sel" data-rep="once" data-label="just once">Just once<span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-rep="hourly" data-label="every hour">Every hour<span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-rep="daily" data-label="every day">Every day<span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-rep="weekly" data-label="every week">Every week<span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-rep="biweekly" data-label="every 2 weeks">Every 2 weeks<span class="tick">✓</span></button>
+                <button type="button" class="cap-opt" data-rep="monthly" data-label="every month">Every month<span class="tick">✓</span></button>
+              </div>
+            </div>
+
+          </div>
+
+        </div><!-- /.nt-composer -->
+
+        <!-- Kept off-screen: the old form fields. The founder never sees effort/team-picker/
+             goal/repeat/connect toggles/folder-cluster here, but app.js still finds every id,
+             so all existing wiring, defaults and the submit path keep working unchanged. -->
+        <div id="legacy-fields" hidden aria-hidden="true">
+        <!-- Moved off-screen: renderFolderPill() still reads/writes #files-link text. -->
+        <button type="button" class="files-link" id="files-link">·  Work from my files</button>
+        <details id="more-settings-details">
+          <summary class="btn-ghost">⌄ More options</summary>
+          <div class="more-settings-body">
+            <p class="more-microcopy">Optional. We’ve set smart defaults — open this only if you want to change something.</p>
+
+            <div class="field" id="folder-field">
+              <span class="field-label">Project files <span class="muted" id="dir-filecount"></span></span>
+              <p class="opt-help">Leave blank and we’ll use your workspace. Point here only if this builds on files you already have.</p>
+              <div class="folder-quick-row">
+                <button type="button" id="folder-start-btn" class="btn-ghost">🏠 Default</button>
+                <div class="folder-recent-wrap">
+                  <button type="button" id="folder-recent-btn" class="btn-ghost">🕘 Recent</button>
+                  <div id="folder-recent-menu" class="folder-recent-menu hidden"></div>
+                </div>
+              </div>
+              <div id="folder-pill" class="folder-pill hidden">
+                <span class="folder-pill-path" id="folder-pill-path"></span>
+                <span class="folder-pill-clear" id="folder-pill-clear" title="Clear folder">✕</span>
+              </div>
+              <!-- dir-input moved into the Project capsule popover (single wired instance). -->
+              <div id="context-chips" class="context-chips"></div>
+            </div>
+
+            <div class="field" id="perm-field">
+              <span class="field-label">Check with me first?</span>
+              <label class="switch-row" id="approval-row">
+                <input type="checkbox" id="approval-toggle">
+                <span class="switch-txt"><b>Show me before it goes out</b> — the team stops and shows you the plan or result before anything ships. <span class="muted">Default: just do it.</span></span>
+              </label>
+            </div>
+
+            <label class="field" id="goal-field">
+              <span class="field-label">The bigger goal <span class="muted">(optional)</span></span>
+              <input id="goal-input" type="text" maxlength="200" placeholder="e.g. Grow our organic traffic to 10k visits/month" />
+              <p class="opt-help">One line on what winning looks like, so the team aims the right way.</p>
+            </label>
+
+            <div class="field-row" id="repeat-row">
+              <label class="field"><span class="field-label">Repeat</span>
+                <select id="repeat-input">
+                  <option value="once">Once</option>
+                  <option value="hourly">Hourly</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="biweekly">Biweekly</option>
+                  <option value="monthly">Monthly</option>
+                </select>
+              </label>
+              <div class="field grow"><span class="field-label">&nbsp;</span>
+                <p class="opt-help" style="margin-top:8px">Do this one time, or on a schedule. Default: Once.</p>
+              </div>
+            </div>
+
+            <div class="field" id="connect-field">
+              <span class="field-label">How you stay connected</span>
+              <label class="switch-row"><input type="checkbox" id="live-toggle">
+                <span class="switch-txt"><b>Chat with them live</b> — they answer while they work. <span class="muted">Off by default.</span></span></label>
+              <label class="switch-row"><input type="checkbox" id="remote-toggle" checked>
+                <span class="switch-txt"><b>Control from your phone</b> — steer from your phone or claude.ai. <span class="muted">On by default.</span></span></label> <!-- purity-allow: remote-control UI, Phase-2 capability-gated (WP-17) -->
+            </div>
+
+            <div class="field" id="team-field">
+              <span class="field-label">Who should handle this?</span>
+              <div class="seg" id="team-mode-seg">
+                <button type="button" data-mode="auto" class="seg-btn">🪄 Auto-assign</button>
+                <button type="button" data-mode="manual" class="seg-btn">🎯 Pick manually</button>
+              </div>
+              <div id="team-area" class="team-area hidden">
+                <div id="team-chips" class="team-chips"></div>
+                <p class="team-note" id="team-note"></p>
+              </div>
+            </div>
+
+            <!-- Effort/model picker moved OUT to the visible composer surface (below). -->
+          </div>
+        </details>
+        </div><!-- /#legacy-fields -->
+
+        <div id="assemble-overlay" class="assemble-overlay hidden">
+          <div class="assemble-box">
+            <p class="assemble-title" id="assemble-title">Assembling your team…</p>
+            <div class="assemble-roster" id="assemble-roster"></div>
+            <p class="assemble-status" id="assemble-status"></p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div class="foot-note" id="launch-note"></div>
+        <div class="foot-actions">
+          <button id="cancel-btn" class="btn-ghost" type="button" hidden>Cancel</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="skm-overlay" class="modal-overlay hidden">
+    <div class="modal skm-modal" role="dialog" aria-modal="true" aria-labelledby="skm-title">
+      <div class="modal-head skm-head">
+        <div class="skm-head-l">
+          <button id="skm-page-back" class="btn-ghost skm-page-back" type="button">‹ Back</button>
+          <button id="skm-back" class="btn-ghost skm-back hidden" type="button">‹ Back</button>
+          <div>
+            <div class="skm-kicker" id="skm-kicker">Manage skills</div>
+            <h2 id="skm-title">Skills</h2>
+          </div>
+        </div>
+        <button id="skm-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="skm-manage" class="skm-manage"></div>
+        <div id="skm-edit" class="skm-edit hidden"></div>
+      </div>
+      <div class="modal-foot skm-foot">
+        <span id="skm-note" class="mcp-note"></span>
+        <div id="skm-foot-actions" class="skm-foot-actions"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- What Antria knows about you: user-visible, editable learned preferences -->
+  <div id="learn-overlay" class="modal-overlay hidden">
+    <div class="modal learn-modal" role="dialog" aria-modal="true" aria-labelledby="learn-title">
+      <div class="modal-head">
+        <div>
+          <div class="skm-kicker">On-device · never leaves this Mac</div>
+          <h2 id="learn-title">Working Style</h2>
+          <p class="kyt-sub" id="learn-sub">How your team works with you. Edit, pin, or delete any trait.</p>
+        </div>
+        <button id="learn-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <section class="learn-explain" aria-label="How your team learns your style">
+          <h3 class="learn-explain-title">Your team learns how you like to work</h3>
+          <p class="learn-explain-lead">Guide it once — then it follows. You don’t have to repeat yourself.</p>
+          <ol class="learn-steps">
+            <li><span class="learn-step-n">1</span><span>You work normally and correct as you go.</span></li>
+            <li><span class="learn-step-n">2</span><span>Antria spots the pattern and saves it as a trait.</span></li>
+            <li><span class="learn-step-n">3</span><span>Next time, your team follows it automatically.</span></li>
+          </ol>
+          <p class="learn-explain-foot">Want to skip the wait? Guide it once right here — or just let it learn as you work.</p>
+        </section>
+        <form id="learn-add" class="learn-add" autocomplete="off">
+          <textarea id="learn-add-input" class="learn-add-input" rows="2" maxlength="600"
+            placeholder="Add a trait in plain words — e.g. “All my emails should be executive style, no fluff”"></textarea>
+          <div class="learn-add-row">
+            <span class="learn-add-status" id="learn-add-status" aria-live="polite"></span>
+            <button type="submit" id="learn-add-btn" class="learn-btn-act">Add trait</button>
+          </div>
+        </form>
+        <div id="learn-body" class="learn-body"></div>
+      </div>
+    </div>
+  </div>
+
+  </div><!-- /.view-host -->
+
+  <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
+
+  <!-- Staff roster: preview every specialist + their skills -->
+  <div id="roster-overlay" class="modal-overlay hidden">
+    <div class="modal roster-modal" role="dialog" aria-modal="true" aria-labelledby="roster-title">
+      <div class="modal-head">
+        <h2 id="roster-title">The Team — specialists you can staff</h2>
+        <button id="roster-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><div id="roster-grid" class="roster-grid"></div></div>
+    </div>
+  </div>
+
+  <!-- Know your team: the founder-facing, people-first roster — each teammate's bold
+       promise + plain-English "knows how to" playbooks. Warm, no jargon, no slash-commands. -->
+  <!-- Customize a role: edit its instruction, add/remove skills, install a new skill -->
+  <div id="role-edit-overlay" class="modal-overlay hidden">
+    <div class="modal role-edit-modal" role="dialog" aria-modal="true" aria-labelledby="role-edit-title">
+      <div class="modal-head">
+        <h2 id="role-edit-title">Customize role</h2>
+        <button id="role-edit-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><div id="role-edit-body" class="role-edit-body"></div></div>
+      <div class="modal-foot role-edit-foot">
+        <span id="role-edit-note" class="mcp-note"></span>
+        <div class="role-edit-actions">
+          <button id="role-edit-delete" class="btn-ghost danger hidden" type="button">Remove teammate</button>
+          <button id="role-edit-reset" class="btn-ghost" type="button">Reset to default</button>
+          <button id="role-edit-save" class="btn-primary" type="button">Save changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create a role: name + title + one-line intent → "Draft instructions for me" (fills
+       the box, editable) → pick skills → Save. New teammate appears in the office, no restart. -->
+  <div id="role-new-overlay" class="modal-overlay hidden">
+    <div class="modal role-edit-modal" role="dialog" aria-modal="true" aria-labelledby="role-new-title">
+      <div class="modal-head">
+        <h2 id="role-new-title">Create a role</h2>
+        <button id="role-new-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><div id="role-new-body" class="role-edit-body"></div></div>
+      <div class="modal-foot role-edit-foot">
+        <span id="role-new-note" class="mcp-note"></span>
+        <div class="role-edit-actions">
+          <button id="role-new-cancel" class="btn-ghost" type="button">Cancel</button>
+          <button id="role-new-save" class="btn-primary" type="button">Add teammate</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick edit a teammate (from their Team card): rename + set personality, no full editor -->
+  <div id="member-quick-overlay" class="modal-overlay hidden">
+    <div class="modal role-edit-modal mq-modal" role="dialog" aria-modal="true" aria-labelledby="mq-title">
+      <div class="modal-head">
+        <h2 id="mq-title">Edit teammate</h2>
+        <button id="mq-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><div id="mq-body" class="role-edit-body"></div></div>
+      <div class="modal-foot role-edit-foot">
+        <span id="mq-note" class="mcp-note"></span>
+        <div class="role-edit-actions">
+          <button id="mq-cancel" class="btn-ghost" type="button">Cancel</button>
+          <button id="mq-save" class="btn-primary" type="button">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Skills manager: per-role skills listing + add-from-library search + bring-your-own + customize -->
+  <!-- Reusable folder-picker SVG icons (custom-property fills so they stay theme-aware
+       across the <use> shadow boundary) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="sym-folder" viewBox="0 0 24 24">
+      <path fill="var(--fld-bk,#C15F3C)" d="M2 6.4c0-1 .82-1.8 1.82-1.8h4.9c.6 0 1.17.3 1.5.8l.94 1.4h9.02c1 0 1.82.8 1.82 1.8V17.6c0 1-.82 1.8-1.82 1.8H3.82C2.82 19.4 2 18.6 2 17.6V6.4Z"/>
+      <path fill="var(--fld-ft,#D67E5A)" d="M2 9.4h20v8.2c0 1-.82 1.8-1.82 1.8H3.82C2.82 19.4 2 18.6 2 17.6V9.4Z"/>
+      <rect fill="var(--fld-fl,rgba(251,250,244,.62))" x="5.4" y="12" width="7.6" height="1.5" rx=".75"/>
+    </symbol>
+    <symbol id="sym-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="10.5" cy="10.5" r="6.6"/><line x1="15.6" y1="15.6" x2="20.5" y2="20.5"/>
+    </symbol>
+  </svg>
+
+  <!-- Folder picker: Recent · Search (whole machine) · Browse -->
+  <div id="fs-overlay" class="modal-overlay hidden">
+    <div class="modal fs-modal" role="dialog" aria-modal="true" aria-labelledby="fs-title">
+      <div class="modal-head">
+        <h2 id="fs-title">
+          <svg class="ic ic-folder" width="26" height="26"><use href="#sym-folder"/></svg>
+          <span>Choose a working folder<span class="sub">Where your office keeps this project's files</span></span>
+        </h2>
+        <button id="fs-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="fs-body">
+        <!-- 1) RECENT -->
+        <section class="fs-section">
+          <div class="fs-label">Recent folders</div>
+          <div id="fs-favorites" class="fs-favorites"></div>
+        </section>
+        <!-- 2) SEARCH -->
+        <section class="fs-section">
+          <div class="fs-label">Search the machine</div>
+          <div class="fs-searchwrap">
+            <input id="fs-search" type="text" spellcheck="false" class="fs-search" placeholder="Search folder by name across the machine…" />
+            <span class="fs-searchic"><svg class="ic ic-search" width="17" height="17"><use href="#sym-search"/></svg></span>
+          </div>
+        </section>
+        <!-- 3) BROWSE -->
+        <section class="fs-section">
+          <div class="fs-browse-head">
+            <div class="fs-label">Browse</div>
+            <button id="fs-newfolder" class="fs-newbtn" type="button">＋ New folder</button>
+          </div>
+          <div class="fs-path"><button id="fs-up" class="btn-ghost" type="button">↑ Up</button><span id="fs-crumb" class="fs-crumb"></span></div>
+          <div id="fs-newrow" class="fs-newrow hidden">
+            <svg class="ic ic-folder fs-ic" width="22" height="22"><use href="#sym-folder"/></svg>
+            <input id="fs-newname" type="text" spellcheck="false" class="fs-newname" placeholder="New folder name…" maxlength="120" />
+            <button id="fs-newcreate" class="btn-primary fs-newcreate" type="button">Create</button>
+            <button id="fs-newcancel" class="btn-ghost" type="button">Cancel</button>
+          </div>
+          <div id="fs-newerr" class="fs-newerr hidden"></div>
+          <div id="fs-list" class="fs-list"></div>
+          <div class="fs-hint">Click a folder to open it, or search across your whole machine. <span id="fs-count" class="muted"></span></div>
+        </section>
+      </div>
+      <div class="modal-foot">
+        <div class="foot-note" id="fs-note"></div>
+        <div class="foot-actions">
+          <button id="fs-cancel" class="btn-ghost" type="button">Cancel</button>
+          <button id="fs-use" class="btn-primary" type="button">Use this folder ▶</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chat with a cubicle -->
+  <div id="chat-overlay" class="modal-overlay hidden">
+    <div class="modal chat-modal" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+      <div class="modal-head">
+        <h2 id="chat-title">💬 Chat</h2>
+        <button id="chat-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="chat-sub" id="chat-sub">A quick side question — answered right away if the desk is free, otherwise picked up as soon as it finishes.</p>
+      <div class="chat-feed" id="chat-feed"></div>
+      <div class="chat-input-row">
+        <textarea id="chat-input" rows="1" placeholder="Ask a quick question…"></textarea>
+        <button id="chat-send" class="btn-primary" type="button">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Markdown file preview — in-office, no native app -->
+  <div id="mdpreview-overlay" class="modal-overlay hidden">
+    <div class="modal mdpreview-modal" role="dialog" aria-modal="true" aria-labelledby="mdpreview-title">
+      <div class="modal-head">
+        <h2 id="mdpreview-title">📝 file.md</h2>
+        <div class="mdpreview-head-actions">
+          <button id="mdpreview-open" class="btn-ghost" type="button">Open externally ↗</button>
+          <button id="mdpreview-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div id="mdpreview-body" class="review-draft mdpreview-body">Loading…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Artifact viewer: renders an agent's self-contained .html deliverable in a sandboxed iframe -->
+  <div id="artifact-overlay" class="modal-overlay hidden">
+    <div class="modal artifact-modal" role="dialog" aria-modal="true" aria-labelledby="artifact-title">
+      <div class="modal-head">
+        <h2 id="artifact-title">🌐 artifact</h2>
+        <div class="mdpreview-head-actions">
+          <button id="artifact-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body artifact-body">
+        <iframe id="artifact-frame" class="artifact-frame" sandbox="allow-scripts allow-popups allow-forms allow-modals" referrerpolicy="no-referrer" src="about:blank" title="Artifact preview"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full whiteboard editor: vendored Excalidraw, mounted lazily in a sandboxed iframe -->
+  <div id="board-overlay" class="modal-overlay hidden">
+    <div class="modal board-modal" role="dialog" aria-modal="true" aria-labelledby="board-title">
+      <div class="modal-head">
+        <h2 id="board-title">🖊 whiteboard</h2>
+        <div class="mdpreview-head-actions">
+          <button id="board-export" class="btn-ghost" type="button">⬇ Export .excalidraw</button>
+          <button id="board-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body board-body">
+        <iframe id="board-frame" class="board-frame" sandbox="allow-scripts allow-same-origin allow-downloads" referrerpolicy="no-referrer" src="about:blank" title="Whiteboard editor"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- Set / change a cubicle's goal -->
+  <div id="goal-overlay" class="modal-overlay hidden">
+    <div class="modal goal-modal" role="dialog" aria-modal="true" aria-labelledby="goalm-title">
+      <div class="modal-head">
+        <h2 id="goalm-title">🎯 Set the goal</h2>
+        <button id="goalm-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field"><span class="field-label">The north-star this channel stays aligned to</span>
+          <textarea id="goalm-input" rows="2" placeholder="e.g. Grow our organic traffic to 10k visits/month"></textarea></label>
+        <div class="review-actions">
+          <button id="goalm-cancel" class="btn-ghost" type="button">Cancel</button>
+          <button id="goalm-set" class="btn-primary" type="button">Set goal ▶</button>
+        </div>
+        <div class="mcp-note" id="goalm-note"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-run setup wizard -->
+  <div id="wizard-overlay" class="modal-overlay hidden">
+    <div class="modal wizard-modal" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+      <button id="wz-close" class="icon-btn wz-close" type="button" aria-label="Close">✕</button>
+      <div class="modal-body">
+        <div class="wizard-hero" aria-hidden="true"></div>
+        <h2 id="wizard-title" class="wizard-title">Welcome to Antria</h2>
+        <p class="wizard-sub">Set it up once. Your team handles all the technical bits for you — no terminals, no configs.</p>
+        <label class="field"><span class="field-label">📁 Where should your team work?</span>
+          <div class="dir-row"><input id="wz-dir" type="text" spellcheck="false" placeholder="/path/to/your/folder" /><button id="wz-browse" class="btn-ghost" type="button">Browse</button></div>
+        </label>
+        <div class="field"><span class="field-label">🧠 How smart should your team be, by default?</span>
+          <div class="seg" id="wz-brain">
+            <button type="button" data-tier="fast" class="seg-btn">Quick (Haiku)</button>
+            <button type="button" data-tier="balanced" class="seg-btn">Balanced (Sonnet)</button>
+            <button type="button" data-tier="deep" class="seg-btn active">Deep (Opus)</button>
+            <button type="button" data-tier="ultra" class="seg-btn">Ultra (Fable)</button>
+          </div>
+          <p class="perm-hint" id="wz-brain-hint">Balanced fits most work. Deep (Opus) or Ultra (Fable) for the hardest problems, Quick for fast jobs.</p>
+        </div>
+        <div class="review-actions"><button id="wz-done" class="btn-primary" type="button">Open my office ▶</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Needs-You inbox (blockers · questions · reviews) -->
+  <!-- Ask widget: a desk's mid-task question -->
+  <div id="ask-overlay" class="modal-overlay hidden">
+    <div class="modal ask-modal" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+      <div class="modal-head">
+        <h2 id="ask-title">🙋 Your team needs a decision</h2>
+        <button id="ask-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="ask-cabin" id="ask-cabin"></p>
+        <p class="ask-q" id="ask-q"></p>
+        <div id="ask-options" class="ask-options"></div>
+        <label class="field"><span class="field-label">Or answer in your own words</span>
+          <textarea id="ask-input" rows="2" placeholder="Type your answer…"></textarea></label>
+        <div class="review-actions"><button id="ask-send" class="btn-primary" type="button">Send answer ▶</button></div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Channels: the collaboration workspace — a left rail of every channel (public /
+       private / DMs) and, on the right, the team's whole conversation. -->
+  <!-- Blocked dialog: a desk stuck on a missing setup -->
+  <div id="blocked-overlay" class="modal-overlay hidden">
+    <div class="modal blocked-modal" role="dialog" aria-modal="true" aria-labelledby="blocked-title">
+      <div class="modal-head">
+        <h2 id="blocked-title">🚫 Blocked — needs your help</h2>
+        <button id="blocked-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="blocked-cabin" id="blocked-cabin"></p>
+        <div class="blocked-need-box">
+          <span class="blocked-lbl">What’s missing</span>
+          <p class="blocked-need" id="blocked-need"></p>
+          <p class="blocked-how" id="blocked-how"></p>
+        </div>
+        <div class="review-actions">
+          <button id="blocked-connectors" class="btn-ghost" type="button">🔌 Open Connectors</button>
+          <button id="blocked-fixed" class="btn-primary" type="button">✓ I fixed it — continue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Proactive toast notifications -->
+  <div id="toast-wrap" class="toast-wrap" aria-live="polite"></div>
+
+  <!-- Confirm dialog (destructive actions) -->
+  <div id="confirm-overlay" class="modal-overlay hidden">
+    <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="modal-body">
+        <h2 id="confirm-title" class="confirm-title">Are you sure?</h2>
+        <p id="confirm-body" class="confirm-body"></p>
+        <div class="review-actions">
+          <button id="confirm-cancel" class="btn-ghost" type="button">Cancel</button>
+          <button id="confirm-ok" class="btn-primary" type="button">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Founder name (ASK 4): soft, skippable "who runs this office?" prompt. -->
+  <div id="name-overlay" class="modal-overlay hidden">
+    <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="name-title">
+      <div class="modal-body">
+        <h2 id="name-title" class="confirm-title">Welcome — what should we call you?</h2>
+        <p class="confirm-body">This is <strong>your</strong> office. Tell us your name and the whole place is yours — we’ll greet you and title it after you. You can change or skip this anytime.</p>
+        <input id="name-input" type="text" maxlength="60" placeholder="Your name" autocomplete="name"
+          style="width:100%;box-sizing:border-box;padding:10px 12px;margin:4px 0 14px;font-size:15px;border:1px solid var(--line,#ddd);border-radius:8px;" />
+        <div class="review-actions">
+          <button id="name-skip" class="btn-ghost" type="button">Skip for now</button>
+          <button id="name-save" class="btn-primary" type="button">This is my office ▶</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Founder First (Northstar): intelligent founder planner (server-persisted in myday.json) -->
+  <!-- Automations: recurring schedules -->
+  <!-- Review: approve a draft before it publishes -->
+  <div id="review-overlay" class="modal-overlay hidden">
+    <div class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title">
+      <div class="modal-head">
+        <h2 id="review-title">Review draft</h2>
+        <button id="review-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="review-draft" class="review-draft">Loading the draft…</div>
+        <label class="field"><span class="field-label">Notes for changes <span class="muted">(only needed if requesting changes)</span></span>
+          <textarea id="review-note" rows="2" placeholder="e.g. Make the intro punchier, add a stat in section 2…"></textarea></label>
+        <div class="review-actions">
+          <button id="review-changes" class="btn-ghost" type="button">Request changes</button>
+          <button id="review-approve" class="btn-primary" type="button">Approve &amp; publish ▶</button>
+        </div>
+        <div class="mcp-note" id="review-note-out"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connectors: list + add/configure Claude MCP connectors -->
+  <!-- Connect Vercel: no-terminal device login, prompted ON-DEMAND when a remote deploy is
+       attempted (no standing connector card). Auto-opens the URL, shows the code big. -->
+  <div id="vercel-login-overlay" class="modal-overlay hidden">
+    <div class="modal vercel-login-modal" role="dialog" aria-modal="true" aria-labelledby="vlogin-title">
+      <div class="modal-head">
+        <h2 id="vlogin-title"><img class="btn-inline-logo" src="assets/connectors/vercel.svg" alt="" width="16" height="16"> Connect Vercel</h2>
+        <button id="vlogin-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body vlogin-body">
+        <div id="vlogin-starting" class="vlogin-pane">
+          <div class="vlogin-spinner">◜</div>
+          <p class="vlogin-lead">Getting your secure code…</p>
+        </div>
+        <div id="vlogin-awaiting" class="vlogin-pane hidden">
+          <p class="vlogin-lead">We opened Vercel in your browser. Enter this code there:</p>
+          <div class="vlogin-code-row">
+            <span id="vlogin-code" class="vlogin-code">—</span>
+            <button id="vlogin-copy" class="btn-primary" type="button">Copy</button>
+          </div>
+          <p class="vlogin-hint">Didn’t open? <a id="vlogin-link" href="#" target="_blank" rel="noopener">Click here to open Vercel</a>, then enter the code above.</p>
+          <p class="vlogin-waiting"><span class="vlogin-dot"></span> Waiting for you to approve it…</p>
+        </div>
+        <div id="vlogin-success" class="vlogin-pane hidden">
+          <div class="vlogin-check">✓</div>
+          <p id="vlogin-success-msg" class="vlogin-lead">Connected to Vercel.</p>
+        </div>
+        <div id="vlogin-error" class="vlogin-pane hidden">
+          <div class="vlogin-x">⚠️</div>
+          <p id="vlogin-error-msg" class="vlogin-lead">Couldn’t connect to Vercel — let’s try again.</p>
+          <button id="vlogin-retry" class="btn-primary" type="button">Try again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Peek: live preview of a cubicle's session -->
+  <aside id="peek" class="peek hidden" aria-label="Live session preview">
+    <div class="peek-head">
+      <div class="peek-head-l">
+        <div class="peek-title" id="peek-title">—</div>
+        <div class="peek-sub" id="peek-sub"></div>
+      </div>
+      <button id="peek-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="peek-feed" id="peek-feed"></div>
+  </aside>
+
+  <!-- New Task modal -->
+
+
+
+  <!-- Settings: how the office looks and behaves. The theme sets the paper and the
+       accent for the whole place, floor included — one [data-theme] on <html>. -->
+  </div><!-- /.app-main -->
+
+  <div class="antria-grain" aria-hidden="true"></div>
+  <script src="/theme.js"></script>
+  <script src="/live-floor.js"></script>
+  <script src="/activity-logic.js?v=20261019b"></script>
+  <script src="/app.js?v=20261019b"></script>
+  <script src="/channel-liveliness.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Whiteboard</title>
+<link rel="stylesheet" href="./excalidraw.css" />
+<style>
+  html, body, #root { margin: 0; height: 100%; width: 100%; }
+  body { background: #fff; overflow: hidden; }
+</style>
+<script>
+  // Excalidraw lazy-loads fonts from this base at runtime — point it at the vendored
+  // copy so the editor is fully OFFLINE (no CDN). Trailing slash required.
+  window.EXCALIDRAW_ASSET_PATH = '/vendor/excalidraw/';
+</script>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="./editor.bundle.js"></script>
+</body>
+</html>
