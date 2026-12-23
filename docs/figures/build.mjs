@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, "..", "..", "assets", "figures");
 mkdirSync(OUT, { recursive: true });
-const all = ["office-line", "results-gate", "supervisor", "token-scale", "learning-press"];
+const all = ["blueprint", "office-line", "results-gate", "supervisor", "token-scale", "learning-press"];
 for (const name of process.argv[2] ? [process.argv[2]] : all) {
   const { default: figure } = await import(`./${name}.mjs`);
   for (const theme of ["light", "dark"]) writeFileSync(join(OUT, `${name}-${theme}.svg`), figure.render(theme));

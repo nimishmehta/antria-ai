@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-universal.dmg"><img src="assets/figures/download-mac.svg" alt="Download for Mac" height="52"></a>
   &nbsp;
-  <a href="https://github.com/nimishmehta/antria-ai/releases/latest/download/Antria-Setup.exe"><img src="assets/figures/download-windows.svg" alt="Download for Windows" height="52"></a>
+  <a href="https://github.com/nimishmehta/antria-ai/releases/download/v0.2.10/Antria-Setup.exe"><img src="assets/figures/download-windows.svg" alt="Download for Windows" height="52"></a>
 </p>
 
 <p align="center">
@@ -46,6 +46,15 @@
 5. **Yours.** The real spreadsheet, document, deck or site. Not a description of one.
 
 Three things stand beside the line the whole time: a **memory** of how you like things done, a **supervisor's clock**, and a **stop button** that always wins.
+
+The same path as a plan, with the files that do each job:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figures/blueprint-dark.svg">
+    <img src="assets/figures/blueprint-light.svg" alt="Blueprint of how the interface, staffing, engine layer, supervisor, Results Gate and learning connect to the agent and your folder" width="760">
+  </picture>
+</p>
 
 ---
 

@@ -13,35 +13,12 @@ that run under the user's own subscription.
 
 ## Blueprint
 
-```mermaid
-flowchart TB
-  subgraph shell["Desktop shell · desktop/main.js"]
-    win["Window, updates, keep-awake"]
-  end
-  subgraph office["Local office · fleet-office/server.js · 127.0.0.1:4517"]
-    ui["Interface<br/>public/app.js"]
-    staff["Staffing<br/>founders.js · lib/roles.js"]
-    gate["Results Gate<br/>lib/gate"]
-    sup["Supervisor<br/>lib/supervisor.js"]
-    learn["Learning<br/>lib/learnlog · distiller · prefstore"]
-  end
-  subgraph engine["One interface, two engines · lib/engine"]
-    claude["claude.js"]
-    codex["codex.js"]
-  end
-  files[("Your folder")]
-  win --> ui
-  ui -- "plain request" --> staff
-  learn -- "short rules" --> staff
-  staff -- "team files + your exact words" --> engine
-  engine -- "reads and writes" --> files
-  engine -- "finished turn" --> gate
-  files --> gate
-  gate -- "rework, 2 rounds at most" --> engine
-  gate -- "verified, or needs your eye" --> ui
-  sup -- "checks every 20 s, resumes" --> engine
-  ui -- "edits and corrections" --> learn
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/figures/blueprint-dark.svg">
+    <img src="../assets/figures/blueprint-light.svg" alt="Blueprint of how the interface, staffing, engine layer, supervisor, Results Gate and learning connect to the agent and your folder" width="860">
+  </picture>
+</p>
 
 ## 1. Staffing
 
