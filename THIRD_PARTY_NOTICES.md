@@ -26,7 +26,8 @@ repositories publish no licence: `remotion-best-practices`
 
 [Excalidraw](https://github.com/excalidraw/excalidraw), MIT, Copyright (c) 2020 Excalidraw, bundled
 with React (MIT, Copyright (c) Meta Platforms, Inc. and affiliates) and Excalidraw's other
-dependencies. The Firebase key inside the bundle is Excalidraw's own public one.
+dependencies. The unused Firebase
+settings of Excalidraw's own site are removed from the bundle.
 
 The fonts in `fonts/` are distributed by Excalidraw: Excalifont, Virgil, Xiaolai, Nunito, Lilita One,
 Assistant, Cascadia Code and Liberation Sans under the
